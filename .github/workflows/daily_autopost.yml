@@ -1,0 +1,52 @@
+name: Daily Multi-Channel Auto-Post (YT Shorts + FB Reels + IG Reels)
+
+on:
+  schedule:
+    # 5 times daily (Bangladesh Time: 10 AM, 2 PM, 6 PM, 10 PM, 2 AM)
+    - cron: '0 4,8,12,16,20 * * *'
+  workflow_dispatch:
+
+jobs:
+  publish_zero_quit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Publish Next READY Video for ZERO QUIT
+        env:
+          CHANNEL_NAME: 'ZERO QUIT'
+          CHANNEL_SECRET_PREFIX: 'ZERO_QUIT'
+          GOOGLE_SPREADSHEET_ID: ${{ secrets.GOOGLE_SPREADSHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          ZERO_QUIT_YT_CLIENT_ID: ${{ secrets.ZERO_QUIT_YT_CLIENT_ID }}
+          ZERO_QUIT_YT_CLIENT_SECRET: ${{ secrets.ZERO_QUIT_YT_CLIENT_SECRET }}
+          ZERO_QUIT_YT_REFRESH_TOKEN: ${{ secrets.ZERO_QUIT_YT_REFRESH_TOKEN }}
+          ZERO_QUIT_FB_PAGE_ID: ${{ secrets.ZERO_QUIT_FB_PAGE_ID }}
+          ZERO_QUIT_FB_PAGE_TOKEN: ${{ secrets.ZERO_QUIT_FB_PAGE_TOKEN }}
+          ZERO_QUIT_IG_USER_ID: ${{ secrets.ZERO_QUIT_IG_USER_ID }}
+        run: python3 auto_publisher.py
+
+  publish_gtaxis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Publish Next READY Video for GTAXIS
+        env:
+          CHANNEL_NAME: 'GTAXIS'
+          CHANNEL_SECRET_PREFIX: 'GTAXIS'
+          GOOGLE_SPREADSHEET_ID: ${{ secrets.GOOGLE_SPREADSHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GTAXIS_YT_CLIENT_ID: ${{ secrets.GTAXIS_YT_CLIENT_ID }}
+          GTAXIS_YT_CLIENT_SECRET: ${{ secrets.GTAXIS_YT_CLIENT_SECRET }}
+          GTAXIS_YT_REFRESH_TOKEN: ${{ secrets.GTAXIS_YT_REFRESH_TOKEN }}
+          GTAXIS_FB_PAGE_ID: ${{ secrets.GTAXIS_FB_PAGE_ID }}
+          GTAXIS_FB_PAGE_TOKEN: ${{ secrets.GTAXIS_FB_PAGE_TOKEN }}
+          GTAXIS_IG_USER_ID: ${{ secrets.GTAXIS_IG_USER_ID }}
+        run: python3 auto_publisher.py
