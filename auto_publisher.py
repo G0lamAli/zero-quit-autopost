@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """
 100% Free Multi-Channel Auto-Publisher (YouTube Shorts + Facebook Reels + Instagram Reels)
-Reads the next READY row for a given Channel from Google Sheets, downloads the MP4 from
-Google Drive, publishes to YouTube Shorts, Facebook Page Reels, and Instagram Reels,
-and updates the Sheet row to POSTED with live timestamps and links.
+Auto-cleans Google Drive MP4 immediately after publishing so storage never fills up.
 """
 
 import io
 import json
 import os
-import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -20,17 +17,10 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 
-# ---------------------------------------------------------------------------
-# Environment Configuration (set via GitHub Actions Secrets)
-# ---------------------------------------------------------------------------
 CHANNEL_NAME = os.environ.get("CHANNEL_NAME", "ZERO QUIT").strip()
 SPREADSHEET_ID = os.environ["GOOGLE_SPREADSHEET_ID"].strip()
 SHEET_TAB = os.environ.get("SHEET_TAB", "Queue")
-
-# Google Service Account JSON (for reading/updating Google Sheet & downloading from Drive)
 SA_JSON = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
-
-# Per-channel credentials prefix: ZERO_QUIT_* or HYPE_REEL_*
 PREFIX = os.environ.get("CHANNEL_SECRET_PREFIX", "ZERO_QUIT").strip()
 
 YT_CLIENT_ID = os.environ.get(f"{PREFIX}_YT_CLIENT_ID", "").strip()
@@ -47,7 +37,7 @@ GRAPH_API_VERSION = "v21.0"
 def get_google_services():
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
-        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive",
     ]
     creds = service_account.Credentials.from_service_account_info(SA_JSON, scopes=scopes)
     sheets = build("sheets", "v4", credentials=creds)
@@ -60,7 +50,6 @@ def find_next_ready_row(sheets_svc):
     res = sheets_svc.spreadsheets().values().get(spreadsheetId=SPREADSHEET_ID, range=rng).execute()
     rows = res.get("values", [])
     for idx, row in enumerate(rows, start=2):
-        # Pad row to 12 columns
         padded = row + [""] * (12 - len(row))
         ch = padded[1].strip()
         status = padded[2].strip().upper()
@@ -90,6 +79,19 @@ def download_from_drive(drive_svc, file_id, dest_path):
     print(f"Downloaded Drive file {file_id} ({size_mb:.2f} MB) -> {dest_path}")
 
 
+def cleanup_drive_file(drive_svc, file_id):
+    """Deletes or moves the published MP4 to Drive Trash to keep storage free."""
+    try:
+        drive_svc.files().delete(fileId=file_id).execute()
+        print(f"Permanently deleted Drive file {file_id}")
+    except Exception:
+        try:
+            drive_svc.files().update(fileId=file_id, body={"trashed": True}).execute()
+            print(f"Moved Drive file {file_id} to Trash (auto-empties in 30 days)")
+        except Exception as e:
+            print(f"Drive cleanup skipped for {file_id}: {e}")
+
+
 def upload_youtube_short(video_path, title, description):
     if not (YT_CLIENT_ID and YT_CLIENT_SECRET and YT_REFRESH_TOKEN):
         print("YouTube credentials not set; skipping YouTube upload.")
@@ -112,7 +114,7 @@ def upload_youtube_short(video_path, title, description):
         "snippet": {
             "title": title[:100],
             "description": description[:4900],
-            "categoryId": "22",  # People & Blogs
+            "categoryId": "22",
         },
         "status": {
             "privacyStatus": "public",
@@ -136,7 +138,6 @@ def upload_facebook_reel(video_path, caption):
         return "FB: SKIPPED"
 
     base = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{META_PAGE_ID}/video_reels"
-    # Step 1: Start upload session
     r1 = requests.post(
         base,
         data={"upload_phase": "start", "access_token": META_PAGE_TOKEN},
@@ -147,7 +148,6 @@ def upload_facebook_reel(video_path, caption):
     video_id = data1["video_id"]
     upload_url = data1["upload_url"]
 
-    # Step 2: Upload binary video bytes
     file_size = os.path.getsize(video_path)
     with open(video_path, "rb") as vf:
         r2 = requests.post(
@@ -162,7 +162,6 @@ def upload_facebook_reel(video_path, caption):
         )
     r2.raise_for_status()
 
-    # Step 3: Publish Reel
     r3 = requests.post(
         base,
         data={
@@ -184,7 +183,6 @@ def upload_instagram_reel(drive_file_id, caption):
         print("Instagram credentials not set; skipping IG Reel.")
         return "IG: SKIPPED"
 
-    # Direct public download URL from Google Drive (requires Drive folder set to 'Anyone with the link can view')
     video_url = f"https://drive.google.com/uc?export=download&id={drive_file_id}"
     create_url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{META_IG_USER_ID}/media"
     r1 = requests.post(
@@ -201,7 +199,6 @@ def upload_instagram_reel(drive_file_id, caption):
     r1.raise_for_status()
     creation_id = r1.json()["id"]
 
-    # Poll until Instagram finishes processing the video
     status_url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{creation_id}"
     for _ in range(30):
         time.sleep(6)
@@ -261,7 +258,8 @@ def main():
         ig_result = upload_instagram_reel(item["drive_file_id"], item["caption"])
 
         update_sheet_row(sheets_svc, row_idx, "POSTED", yt_result, f"{fb_result} | {ig_result}")
-        print(f"Row {row_idx} marked POSTED!")
+        cleanup_drive_file(drive_svc, item["drive_file_id"])
+        print(f"Row {row_idx} marked POSTED & Drive file cleaned up!")
 
 
 if __name__ == "__main__":
