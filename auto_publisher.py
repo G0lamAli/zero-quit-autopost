@@ -46,11 +46,11 @@ def get_google_services():
 
 
 def find_next_ready_row(sheets_svc):
-    rng = f"{SHEET_TAB}!A2:L500"
+    rng = f"{SHEET_TAB}!A2:K500"
     res = sheets_svc.spreadsheets().values().get(spreadsheetId=SPREADSHEET_ID, range=rng).execute()
     rows = res.get("values", [])
     for idx, row in enumerate(rows, start=2):
-        padded = row + [""] * (12 - len(row))
+        padded = row + [""] * (11 - len(row))
         ch = padded[1].strip()
         status = padded[2].strip().upper()
         file_id = padded[6].strip()
@@ -235,7 +235,7 @@ def update_sheet_row(sheets_svc, row_idx, status, yt_link, meta_status):
     ).execute()
     sheets_svc.spreadsheets().values().update(
         spreadsheetId=SPREADSHEET_ID,
-        range=f"{SHEET_TAB}!J{row_idx}:L{row_idx}",
+        range=f"{SHEET_TAB}!I{row_idx}:K{row_idx}",
         valueInputOption="USER_ENTERED",
         body={"values": [[now_str, yt_link, meta_status]]},
     ).execute()
